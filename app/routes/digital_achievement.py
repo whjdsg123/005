@@ -3,11 +3,22 @@ from flask_jwt_extended import jwt_required, get_jwt_identity
 from app import db
 from app.models import DigitalAchievement, User, Book
 from datetime import datetime
+from difflib import SequenceMatcher
 from flask import current_app
-from app.services.plagiarism_service import plagiarism_service
-from app.services.notification_service import notification_service
 
 digital_achievement = Blueprint('digital_achievement', __name__)
+
+def calculate_plagiarism_score(content, existing_achievements):
+    if not existing_achievements or len(existing_achievements) == 0:
+        return 0.0
+    
+    max_score = 0.0
+    for achievement in existing_achievements:
+        if achievement.content:
+            score = SequenceMatcher(None, content, achievement.content).ratio()
+            max_score = max(max_score, score)
+    
+    return max_score
 
 # 数字成果提交
 @digital_achievement.route('/achievements', methods=['POST'])
@@ -25,13 +36,12 @@ def create_achievement():
     
     word_count = len(data['content'])
     
-    plagiarism_result = plagiarism_service.check_against_database(
-        new_content=data['content'],
-        achievement_type=data['achievement_type']
-    )
+    existing_achievements = DigitalAchievement.query.filter(
+        DigitalAchievement.achievement_type == data['achievement_type'],
+        DigitalAchievement.status != 'rejected'
+    ).all()
     
-    plagiarism_score = plagiarism_result['max_similarity']
-    similar_achievements = plagiarism_result['similar_achievements']
+    plagiarism_score = calculate_plagiarism_score(data['content'], existing_achievements)
     
     achievement = DigitalAchievement(
         user_id=current_user['id'],
@@ -45,23 +55,15 @@ def create_achievement():
     )
     
     db.session.add(achievement)
-    db.session.flush()
-    
-    notification_service.send_digital_achievement_notice(achievement, action='submitted')
-    notification_service.create_review_todo_for_editors(achievement=achievement)
-    
     db.session.commit()
     
     response_data = {
         'message': '成果提交成功',
-        'achievement': achievement.to_dict(),
-        'plagiarism_score': plagiarism_score,
-        'is_high_risk': plagiarism_result['is_high_risk'],
-        'similar_achievements': similar_achievements[:5] if similar_achievements else []
+        'achievement': achievement.to_dict()
     }
     
-    if plagiarism_result['is_high_risk']:
-        response_data['warning'] = f'检测到较高的重复率 ({plagiarism_score:.1%})，已标记审核人员重点关注'
+    if plagiarism_score >= current_app.config['PLAGIARISM_THRESHOLD']:
+        response_data['warning'] = f'检测到较高的重复率 ({plagiarism_score:.1%})，可能需要审核人员关注'
     
     return jsonify(response_data), 201
 
@@ -143,17 +145,7 @@ def get_achievement(id):
     if current_user['user_type'] not in ['librarian', 'admin', '采编'] and achievement.user_id != current_user['id']:
         return jsonify({'error': '权限不足'}), 403
     
-    result = achievement.to_dict()
-    
-    if achievement.content and (current_user['user_type'] in ['librarian', 'admin', '采编']):
-        similar_analysis = plagiarism_service.check_against_database(
-            new_content=achievement.content,
-            achievement_type=achievement.achievement_type,
-            exclude_id=achievement.id
-        )
-        result['similar_analysis'] = similar_analysis
-    
-    return jsonify(result), 200
+    return jsonify(achievement.to_dict()), 200
 
 # 审核成果
 @digital_achievement.route('/achievements/<int:id>/review', methods=['POST'])
@@ -178,11 +170,6 @@ def review_achievement(id):
     achievement.status = data['status']
     achievement.reviewed_by = current_user['id']
     achievement.review_comment = data.get('review_comment')
-    
-    notification_service.send_digital_achievement_notice(
-        achievement, 
-        action='approved' if data['status'] == 'approved' else 'rejected'
-    )
     
     db.session.commit()
     
@@ -212,13 +199,16 @@ def update_achievement(id):
         achievement.content = data['content']
         achievement.word_count = len(data['content'])
         
-        plagiarism_result = plagiarism_service.check_against_database(
-            new_content=data['content'],
-            achievement_type=achievement.achievement_type,
-            exclude_id=achievement.id
-        )
+        existing_achievements = DigitalAchievement.query.filter(
+            DigitalAchievement.id != id,
+            DigitalAchievement.achievement_type == achievement.achievement_type,
+            DigitalAchievement.status != 'rejected'
+        ).all()
         
-        achievement.plagiarism_score = plagiarism_result['max_similarity']
+        achievement.plagiarism_score = calculate_plagiarism_score(
+            data['content'], 
+            existing_achievements
+        )
     if 'achievement_type' in data and data['achievement_type'] in ['review', 'note', 'report']:
         achievement.achievement_type = data['achievement_type']
     if 'book_id' in data:
@@ -232,7 +222,7 @@ def update_achievement(id):
     }
     
     if achievement.plagiarism_score >= current_app.config['PLAGIARISM_THRESHOLD']:
-        response_data['warning'] = f'检测到较高的重复率 ({achievement.plagiarism_score:.1%})，已标记审核人员重点关注'
+        response_data['warning'] = f'检测到较高的重复率 ({achievement.plagiarism_score:.1%})，可能需要审核人员关注'
     
     return jsonify(response_data), 200
 
@@ -266,72 +256,32 @@ def check_plagiarism():
     
     achievement_type = data.get('achievement_type', 'note')
     
-    plagiarism_result = plagiarism_service.check_against_database(
-        new_content=data['content'],
-        achievement_type=achievement_type
-    )
+    existing_achievements = DigitalAchievement.query.filter(
+        DigitalAchievement.achievement_type == achievement_type,
+        DigitalAchievement.status != 'rejected'
+    ).all()
+    
+    plagiarism_score = calculate_plagiarism_score(data['content'], existing_achievements)
     
     similar_achievements = []
-    for sa in plagiarism_result['similar_achievements']:
-        similar_achievements.append({
-            'id': sa['id'],
-            'title': sa['title'],
-            'author': sa['user_name'],
-            'similarity': round(sa['similarity'] * 100, 1),
-            'similarity_details': sa.get('similarity_details', {})
-        })
+    for achievement in existing_achievements:
+        if achievement.content:
+            score = SequenceMatcher(None, data['content'], achievement.content).ratio()
+            if score >= 0.5:
+                similar_achievements.append({
+                    'id': achievement.id,
+                    'title': achievement.title,
+                    'author': achievement.user.real_name if achievement.user else None,
+                    'similarity': round(score * 100, 1)
+                })
+    
+    similar_achievements.sort(key=lambda x: x['similarity'], reverse=True)
     
     return jsonify({
-        'plagiarism_score': plagiarism_result['max_similarity'],
-        'is_high_risk': plagiarism_result['is_high_risk'],
+        'plagiarism_score': plagiarism_score,
+        'is_high_risk': plagiarism_score >= current_app.config['PLAGIARISM_THRESHOLD'],
         'threshold': current_app.config['PLAGIARISM_THRESHOLD'],
         'similar_achievements': similar_achievements[:10]
-    }), 200
-
-# 相似度详情分析
-@digital_achievement.route('/achievements/<int:id>/similarity-detail', methods=['GET'])
-@jwt_required()
-def get_similarity_detail(id):
-    current_user = get_jwt_identity()
-    achievement = DigitalAchievement.query.get_or_404(id)
-    
-    if current_user['user_type'] not in ['librarian', 'admin', '采编']:
-        return jsonify({'error': '权限不足'}), 403
-    
-    compare_with_id = request.args.get('compare_with', type=int)
-    
-    if not compare_with_id:
-        return jsonify({'error': '请指定要对比的成果ID'}), 400
-    
-    compare_achievement = DigitalAchievement.query.get(compare_with_id)
-    if not compare_achievement:
-        return jsonify({'error': '对比的成果不存在'}), 404
-    
-    similarity = plagiarism_service.combined_similarity(
-        achievement.content,
-        compare_achievement.content
-    )
-    
-    similar_segments = plagiarism_service.highlight_similar_segments(
-        achievement.content,
-        compare_achievement.content,
-        threshold=0.6
-    )
-    
-    return jsonify({
-        'original_achievement': {
-            'id': achievement.id,
-            'title': achievement.title,
-            'user_name': achievement.user.real_name if achievement.user else None
-        },
-        'compare_achievement': {
-            'id': compare_achievement.id,
-            'title': compare_achievement.title,
-            'user_name': compare_achievement.user.real_name if compare_achievement.user else None
-        },
-        'similarity_score': similarity['total_score'],
-        'similarity_breakdown': similarity,
-        'similar_segments': similar_segments
     }), 200
 
 # 成果统计

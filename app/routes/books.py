@@ -8,7 +8,6 @@ from app.models import (
 from datetime import datetime, timedelta
 from dateutil.relativedelta import relativedelta
 from flask import current_app
-from app.services.notification_service import notification_service
 
 books = Blueprint('books', __name__)
 
@@ -33,14 +32,10 @@ def create_recommendation():
     )
     
     db.session.add(recommendation)
-    db.session.flush()
-    
-    notification_service.create_review_todo_for_editors(recommendation=recommendation)
-    
     db.session.commit()
     
     return jsonify({
-        'message': '荐购申请提交成功，已通知审核人员',
+        'message': '荐购申请提交成功',
         'recommendation': recommendation.to_dict()
     }), 201
 
@@ -100,12 +95,10 @@ def review_recommendation(id):
     if data['status'] == 'rejected' and 'rejection_reason' in data:
         recommendation.rejection_reason = data['rejection_reason']
     
-    notification_service.send_recommendation_result_notice(recommendation)
-    
     db.session.commit()
     
     return jsonify({
-        'message': '审核完成，已通知申请人',
+        'message': '审核完成',
         'recommendation': recommendation.to_dict()
     }), 200
 
@@ -141,20 +134,6 @@ def create_book():
     )
     
     db.session.add(book)
-    db.session.commit()
-    
-    pending_reservations = BookReservation.query.filter(
-        BookReservation.book_id == book.id,
-        BookReservation.status == 'pending'
-    ).order_by(BookReservation.created_at).all()
-    
-    for reservation in pending_reservations:
-        if book.available_copies > 0:
-            reservation.status = 'available'
-            reservation.expire_date = datetime.utcnow() + timedelta(days=3)
-            book.available_copies -= 1
-            notification_service.send_reservation_available_notice(reservation)
-    
     db.session.commit()
     
     return jsonify({
@@ -272,8 +251,7 @@ def borrow_book():
     
     return jsonify({
         'message': '借阅成功',
-        'borrow_record': borrow_record.to_dict(),
-        'due_date': due_date.strftime('%Y-%m-%d')
+        'borrow_record': borrow_record.to_dict()
     }), 201
 
 @books.route('/borrow/me', methods=['GET'])
@@ -308,7 +286,6 @@ def renew_book(id):
     if datetime.utcnow() > borrow_record.due_date:
         return jsonify({'error': '已过续借期限'}), 400
     
-    old_due_date = borrow_record.due_date
     borrow_record.due_date = borrow_record.due_date + relativedelta(days=current_app.config['RENEW_DAYS'])
     borrow_record.renewal_count += 1
     
@@ -316,9 +293,7 @@ def renew_book(id):
     
     return jsonify({
         'message': '续借成功',
-        'borrow_record': borrow_record.to_dict(),
-        'old_due_date': old_due_date.strftime('%Y-%m-%d'),
-        'new_due_date': borrow_record.due_date.strftime('%Y-%m-%d')
+        'borrow_record': borrow_record.to_dict()
     }), 200
 
 @books.route('/borrow/<int:id>/return', methods=['POST'])
@@ -339,18 +314,6 @@ def return_book(id):
     book = Book.query.get(borrow_record.book_id)
     if book:
         book.available_copies += 1
-        
-        pending_reservations = BookReservation.query.filter(
-            BookReservation.book_id == book.id,
-            BookReservation.status == 'pending'
-        ).order_by(BookReservation.created_at).all()
-        
-        for reservation in pending_reservations:
-            if book.available_copies > 0:
-                reservation.status = 'available'
-                reservation.expire_date = datetime.utcnow() + timedelta(days=3)
-                book.available_copies -= 1
-                notification_service.send_reservation_available_notice(reservation)
     
     db.session.commit()
     
@@ -392,48 +355,9 @@ def reserve_book():
     db.session.commit()
     
     return jsonify({
-        'message': '预约成功，图书到馆后将通知您',
+        'message': '预约成功',
         'reservation': reservation.to_dict()
     }), 201
-
-@books.route('/reservations/me', methods=['GET'])
-@jwt_required()
-def get_my_reservations():
-    current_user = get_jwt_identity()
-    status = request.args.get('status')
-    
-    query = BookReservation.query.filter_by(user_id=current_user['id'])
-    if status:
-        query = query.filter_by(status=status)
-    
-    reservations = query.order_by(BookReservation.reservation_date.desc()).all()
-    
-    return jsonify([r.to_dict() for r in reservations]), 200
-
-@books.route('/reservations/<int:id>/cancel', methods=['POST'])
-@jwt_required()
-def cancel_reservation(id):
-    current_user = get_jwt_identity()
-    reservation = BookReservation.query.get_or_404(id)
-    
-    if reservation.user_id != current_user['id'] and current_user['user_type'] not in ['librarian', 'admin']:
-        return jsonify({'error': '权限不足'}), 403
-    
-    if reservation.status not in ['pending', 'available']:
-        return jsonify({'error': '该预约无法取消'}), 400
-    
-    if reservation.status == 'available':
-        book = Book.query.get(reservation.book_id)
-        if book:
-            book.available_copies += 1
-    
-    reservation.status = 'cancelled'
-    db.session.commit()
-    
-    return jsonify({
-        'message': '预约已取消',
-        'reservation': reservation.to_dict()
-    }), 200
 
 # 图书剔旧模块
 @books.route('/weeding', methods=['POST'])
@@ -459,14 +383,10 @@ def create_weeding():
     )
     
     db.session.add(weeding)
-    db.session.flush()
-    
-    notification_service.create_review_todo_for_editors()
-    
     db.session.commit()
     
     return jsonify({
-        'message': '剔旧申请提交成功，已通知管理员',
+        'message': '剔旧申请提交成功',
         'weeding': weeding.to_dict()
     }), 201
 
@@ -495,32 +415,6 @@ def approve_weeding(id):
     return jsonify({
         'message': '剔旧审批通过',
         'weeding': weeding.to_dict()
-    }), 200
-
-@books.route('/weeding', methods=['GET'])
-@jwt_required()
-def get_weeding_requests():
-    current_user = get_jwt_identity()
-    if current_user['user_type'] not in ['librarian', 'admin']:
-        return jsonify({'error': '权限不足'}), 403
-    
-    page = request.args.get('page', 1, type=int)
-    per_page = request.args.get('per_page', 10, type=int)
-    status = request.args.get('status')
-    
-    query = BookWeeding.query
-    if status:
-        query = query.filter_by(status=status)
-    
-    pagination = query.order_by(BookWeeding.created_at.desc()).paginate(
-        page=page, per_page=per_page, error_out=False
-    )
-    
-    return jsonify({
-        'weeding_requests': [w.to_dict() for w in pagination.items],
-        'total': pagination.total,
-        'pages': pagination.pages,
-        'current_page': page
     }), 200
 
 # MARC数据导入导出
@@ -558,66 +452,4 @@ def update_book_marc(id):
     return jsonify({
         'message': 'MARC数据更新成功',
         'book': book.to_dict()
-    }), 200
-
-# 批量导入MARC数据
-@books.route('/books/import-marc', methods=['POST'])
-@jwt_required()
-def import_marc():
-    current_user = get_jwt_identity()
-    if current_user['user_type'] not in ['librarian', 'admin']:
-        return jsonify({'error': '权限不足'}), 403
-    
-    data = request.get_json()
-    if not data or 'records' not in data:
-        return jsonify({'error': '缺少MARC记录数据'}), 400
-    
-    records = data['records']
-    if not isinstance(records, list):
-        return jsonify({'error': 'records必须是数组格式'}), 400
-    
-    imported_count = 0
-    failed_count = 0
-    errors = []
-    
-    for record in records:
-        try:
-            isbn = record.get('isbn', '')
-            
-            if isbn:
-                existing = Book.query.filter_by(isbn=isbn).first()
-                if existing:
-                    failed_count += 1
-                    errors.append(f"ISBN {isbn} 已存在")
-                    continue
-            
-            book = Book(
-                title=record.get('title', '未知书名'),
-                author=record.get('author'),
-                isbn=isbn,
-                publisher=record.get('publisher'),
-                category=record.get('category'),
-                sub_category=record.get('sub_category'),
-                call_number=record.get('call_number'),
-                copy_number=record.get('copy_number', 1),
-                available_copies=record.get('available_copies', 1),
-                price=record.get('price'),
-                description=record.get('description'),
-                marc_data=record.get('marc_data')
-            )
-            
-            db.session.add(book)
-            imported_count += 1
-            
-        except Exception as e:
-            failed_count += 1
-            errors.append(f"导入失败: {str(e)}")
-    
-    db.session.commit()
-    
-    return jsonify({
-        'message': f'导入完成',
-        'imported_count': imported_count,
-        'failed_count': failed_count,
-        'errors': errors[:10]
     }), 200

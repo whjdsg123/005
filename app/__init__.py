@@ -12,15 +12,9 @@ def create_app(config_class=Config):
     app = Flask(__name__)
     app.config.from_object(config_class)
     
-    app.config['SCHEDULER_API_ENABLED'] = True
-    
     db.init_app(app)
     migrate.init_app(app, db)
     jwt.init_app(app)
-    
-    with app.app_context():
-        from app.services.scheduler_service import init_scheduler
-        init_scheduler(app)
     
     # 注册蓝图
     from app.routes.auth import auth as auth_blueprint
