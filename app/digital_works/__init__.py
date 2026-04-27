@@ -4,6 +4,7 @@ from flask_login import login_required, current_user
 from app import db
 from app.models import DigitalWork, Book
 from app.forms import DigitalWorkForm
+from app.utils.plagiarism import check_plagiarism_enhanced
 from config import Config
 
 digital_works = Blueprint('digital_works', __name__)
@@ -15,35 +16,6 @@ def librarian_required(f):
             abort(403)
         return f(*args, **kwargs)
     return decorated_function
-
-def check_plagiarism(content):
-    """
-    简单的查重功能
-    在实际系统中，这应该连接到专业的查重服务
-    """
-    existing_works = DigitalWork.query.filter(
-        DigitalWork.status == 'approved'
-    ).all()
-    
-    max_similarity = 0.0
-    similar_work = None
-    
-    content_words = set(content.lower().split())
-    
-    for work in existing_works:
-        work_words = set(work.content.lower().split())
-        if not content_words or not work_words:
-            continue
-        
-        intersection = content_words & work_words
-        union = content_words | work_words
-        similarity = len(intersection) / len(union)
-        
-        if similarity > max_similarity:
-            max_similarity = similarity
-            similar_work = work
-    
-    return max_similarity, similar_work
 
 @digital_works.route('/')
 @login_required
@@ -92,7 +64,15 @@ def my_works():
 def submit():
     form = DigitalWorkForm()
     if form.validate_on_submit():
-        plagiarism_score, similar_work = check_plagiarism(form.content.data)
+        existing_works = DigitalWork.query.filter(
+            DigitalWork.status == 'approved'
+        ).all()
+        
+        plagiarism_score, similar_work, details_str = check_plagiarism_enhanced(
+            form.content.data, 
+            existing_works,
+            threshold=0.2
+        )
         
         work = DigitalWork(
             user_id=current_user.id,
@@ -105,14 +85,16 @@ def submit():
             status='pending'
         )
         
-        if similar_work:
-            work.plagiarism_details = f'检测到与作品 "{similar_work.title}" (ID: {similar_work.id}) 相似度较高，相似度: {plagiarism_score:.2%}'
+        if similar_work and details_str:
+            work.plagiarism_details = details_str
         
         db.session.add(work)
         db.session.commit()
         
-        if plagiarism_score > 0.5:
+        if plagiarism_score > 0.4:
             flash(f'您的作品已提交，但检测到较高的重复率 ({plagiarism_score:.2%})，请等待审核。', 'warning')
+        elif plagiarism_score > 0.2:
+            flash(f'您的作品已提交，检测到一定重复率 ({plagiarism_score:.2%})，等待审核。', 'info')
         else:
             flash('您的作品已提交，等待审核。', 'success')
         
@@ -178,7 +160,13 @@ def review(work_id):
         work.reviewed_at = datetime.utcnow()
         db.session.commit()
         
-        flash(f'作品已{action == "approve" and "通过" or "拒绝"}。', 'success')
+        try:
+            from app.messages import notify_digital_work_result
+            notify_digital_work_result(work_id)
+        except Exception as e:
+            print(f"Error sending notification: {e}")
+        
+        flash(f'作品已{action == "approve" and "通过" or "拒绝"}，通知已发送。', 'success')
         return redirect(url_for('digital_works.pending'))
     
     return render_template('digital_works/review.html', work=work)
@@ -217,11 +205,20 @@ def edit(work_id):
     if form.validate_on_submit():
         form.populate_obj(work)
         
-        plagiarism_score, similar_work = check_plagiarism(form.content.data)
+        existing_works = DigitalWork.query.filter(
+            DigitalWork.status == 'approved'
+        ).all()
+        
+        plagiarism_score, similar_work, details_str = check_plagiarism_enhanced(
+            form.content.data, 
+            existing_works,
+            threshold=0.2
+        )
+        
         work.plagiarism_score = plagiarism_score
         
-        if similar_work:
-            work.plagiarism_details = f'检测到与作品 "{similar_work.title}" (ID: {similar_work.id}) 相似度较高，相似度: {plagiarism_score:.2%}'
+        if similar_work and details_str:
+            work.plagiarism_details = details_str
         else:
             work.plagiarism_details = None
         

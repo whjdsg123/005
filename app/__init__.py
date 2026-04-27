@@ -42,4 +42,9 @@ def create_app(config_name):
     from .messages import messages as messages_blueprint
     app.register_blueprint(messages_blueprint, url_prefix='/messages')
     
+    if not app.debug or app.config.get('ENABLE_SCHEDULER', True):
+        with app.app_context():
+            from .scheduler import init_scheduler
+            init_scheduler(app)
+    
     return app

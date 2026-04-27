@@ -182,7 +182,13 @@ def review_recommendation(rec_id):
         recommendation.reviewed_at = datetime.utcnow()
         db.session.commit()
         
-        flash(f'荐购申请已{action == "approve" and "通过" or "拒绝"}。', 'success')
+        try:
+            from app.messages import notify_recommendation_result
+            notify_recommendation_result(rec_id)
+        except Exception as e:
+            print(f"Error sending recommendation notification: {e}")
+        
+        flash(f'荐购申请已{action == "approve" and "通过" or "拒绝"}，通知已发送。', 'success')
         return redirect(url_for('books.recommendations'))
     
     return render_template('books/review_recommendation.html',
@@ -296,7 +302,33 @@ def receive_purchase_order(order_id):
     order.received_at = datetime.utcnow()
     db.session.commit()
     
-    flash('图书已验收并入库。', 'success')
+    book_for_notify = existing_book if existing_book else book
+    if book_for_notify:
+        pending_reservations = BookReservation.query.filter_by(
+            book_id=book_for_notify.id,
+            status='pending'
+        ).all()
+        
+        notified_count = 0
+        for reservation in pending_reservations:
+            try:
+                from app.messages import notify_book_available
+                notify_book_available(reservation.id)
+                reservation.status = 'available'
+                reservation.notified_at = datetime.utcnow()
+                notified_count += 1
+            except Exception as e:
+                print(f"Error sending book available notification: {e}")
+        
+        db.session.commit()
+        
+        if notified_count > 0:
+            flash(f'图书已验收并入库。已通知 {notified_count} 位预约读者。', 'success')
+        else:
+            flash('图书已验收并入库。', 'success')
+    else:
+        flash('图书已验收并入库。', 'success')
+    
     return redirect(url_for('books.purchase_orders'))
 
 @books.route('/<int:book_id>/borrow', methods=['POST'])
