@@ -1,0 +1,174 @@
+{% extends "base.html" %}
+
+{% block title %}个人中心 - 图书文献管理系统{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between flex-wrap flex-md-nowrap align-items-center pt-3 pb-2 mb-3 border-bottom">
+    <h1 class="h2">个人中心</h1>
+</div>
+
+<div class="row">
+    <div class="col-lg-8">
+        <div class="card shadow mb-4">
+            <div class="card-header py-3 bg-primary text-white">
+                <h6 class="m-0 font-weight-bold"><i class="bi bi-book"></i> 当前借阅</h6>
+            </div>
+            <div class="card-body">
+                <div class="table-responsive">
+                    <table class="table table-bordered" width="100%" cellspacing="0">
+                        <thead>
+                            <tr>
+                                <th>书名</th>
+                                <th>作者</th>
+                                <th>借阅日期</th>
+                                <th>到期日期</th>
+                                <th>续借次数</th>
+                                <th>操作</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for borrow in active_borrows %}
+                            <tr>
+                                <td>
+                                    <a href="{{ url_for('books.detail', book_id=borrow.book.id) }}">
+                                        {{ borrow.book.title }}
+                                    </a>
+                                </td>
+                                <td>{{ borrow.book.author }}</td>
+                                <td>{{ borrow.borrow_date.strftime('%Y-%m-%d') }}</td>
+                                <td>
+                                    {% set days_remaining = (borrow.due_date - now).days %}
+                                    {% if days_remaining < 0 %}
+                                    <span class="text-danger">
+                                        <i class="bi bi-exclamation-triangle"></i>
+                                        {{ borrow.due_date.strftime('%Y-%m-%d') }}
+                                        (超期{{ -days_remaining }}天)
+                                    </span>
+                                    {% elif days_remaining <= 3 %}
+                                    <span class="text-warning">
+                                        <i class="bi bi-clock"></i>
+                                        {{ borrow.due_date.strftime('%Y-%m-%d') }}
+                                        (剩余{{ days_remaining }}天)
+                                    </span>
+                                    {% else %}
+                                    {{ borrow.due_date.strftime('%Y-%m-%d') }}
+                                    {% endif %}
+                                </td>
+                                <td>{{ borrow.renew_count }}</td>
+                                <td>
+                                    {% if borrow.renew_count < 2 %}
+                                    <form method="POST" action="{{ url_for('books.renew_book', record_id=borrow.id) }}" style="display:inline;">
+                                        <button type="submit" class="btn btn-sm btn-outline-primary" onclick="return confirm('确定要续借吗？')">
+                                            <i class="bi bi-arrow-repeat"></i> 续借
+                                        </button>
+                                    </form>
+                                    {% else %}
+                                    <span class="text-muted small">已达最大续借次数</span>
+                                    {% endif %}
+                                </td>
+                            </tr>
+                            {% else %}
+                            <tr><td colspan="6" class="text-center">暂无借阅记录</td></tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <div class="row">
+            <div class="col-lg-6">
+                <div class="card shadow mb-4">
+                    <div class="card-header py-3 bg-info text-white">
+                        <h6 class="m-0 font-weight-bold"><i class="bi bi-calendar-check"></i> 我的预约</h6>
+                    </div>
+                    <div class="card-body">
+                        {% for res in my_reservations %}
+                        <div class="mb-3 p-3 border rounded">
+                            <h6>{{ res.book.title }}</h6>
+                            <p class="text-muted small mb-1">预约时间：{{ res.reservation_date.strftime('%Y-%m-%d %H:%M') }}</p>
+                            <span class="badge {% if res.status == 'pending' %}bg-warning{% elif res.status == 'available' %}bg-success{% else %}bg-secondary{% endif %}">
+                                {% if res.status == 'pending' %}等待中{% elif res.status == 'available' %}可借阅{% elif res.status == 'expired' %}已过期{% elif res.status == 'cancelled' %}已取消{% endif %}
+                            </span>
+                        </div>
+                        {% else %}
+                        <p class="text-center text-muted">暂无预约记录</p>
+                        {% endfor %}
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-lg-6">
+                <div class="card shadow mb-4">
+                    <div class="card-header py-3 bg-warning text-white">
+                        <h6 class="m-0 font-weight-bold"><i class="bi bi-file-earmark-text"></i> 最近提交的成果</h6>
+                    </div>
+                    <div class="card-body">
+                        {% for work in recent_works %}
+                        <div class="mb-3 p-3 border rounded">
+                            <h6>{{ work.title }}</h6>
+                            <p class="text-muted small mb-1">
+                                {% if work.work_type == 'note' %}读书笔记{% else %}书评{% endif %}
+                                · {{ work.created_at.strftime('%Y-%m-%d') }}
+                            </p>
+                            <span class="badge {% if work.status == 'pending' %}bg-warning{% elif work.status == 'approved' %}bg-success{% else %}bg-danger{% endif %}">
+                                {% if work.status == 'pending' %}待审核{% elif work.status == 'approved' %}已通过{% elif work.status == 'rejected' %}已拒绝{% endif %}
+                            </span>
+                            {% if work.plagiarism_score and work.plagiarism_score > 0.3 %}
+                            <span class="badge bg-danger ms-1">重复率: {{ "%.1f"|format(work.plagiarism_score * 100) }}%</span>
+                            {% endif %}
+                        </div>
+                        {% else %}
+                        <p class="text-center text-muted">暂无提交的成果</p>
+                        {% endfor %}
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-4">
+        <div class="card shadow mb-4">
+            <div class="card-header py-3 bg-danger text-white">
+                <h6 class="m-0 font-weight-bold"><i class="bi bi-bell"></i> 未读通知</h6>
+            </div>
+            <div class="card-body">
+                {% for notification in pending_notifications %}
+                <div class="mb-3 p-3 border rounded bg-light">
+                    <h6 class="font-weight-bold">{{ notification.title }}</h6>
+                    <p class="text-muted small mb-1">{{ notification.content[:80] }}{% if notification.content|length > 80 %}...{% endif %}</p>
+                    <small class="text-muted">{{ notification.created_at.strftime('%Y-%m-%d %H:%M') }}</small>
+                </div>
+                {% else %}
+                <p class="text-center text-muted">暂无未读通知</p>
+                {% endfor %}
+            </div>
+        </div>
+
+        <div class="card shadow">
+            <div class="card-header py-3 bg-success text-white">
+                <h6 class="m-0 font-weight-bold"><i class="bi bi-tools"></i> 快捷操作</h6>
+            </div>
+            <div class="card-body">
+                <div class="d-grid gap-2">
+                    <a href="{{ url_for('books.index') }}" class="btn btn-outline-primary">
+                        <i class="bi bi-search"></i> 浏览图书
+                    </a>
+                    <a href="{{ url_for('books.recommend') }}" class="btn btn-outline-warning">
+                        <i class="bi bi-journal-plus"></i> 荐购图书
+                    </a>
+                    <a href="{{ url_for('digital_works.submit') }}" class="btn btn-outline-success">
+                        <i class="bi bi-file-earmark-plus"></i> 提交成果
+                    </a>
+                    <a href="{{ url_for('reservation.rooms') }}" class="btn btn-outline-info">
+                        <i class="bi bi-calendar3"></i> 预约研修间
+                    </a>
+                    <a href="{{ url_for('reservation.seats') }}" class="btn btn-outline-secondary">
+                        <i class="bi bi-person"></i> 预约座位
+                    </a>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

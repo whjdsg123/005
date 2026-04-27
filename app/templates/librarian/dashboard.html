@@ -1,0 +1,160 @@
+{% extends "base.html" %}
+
+{% block title %}仪表盘 - 图书文献管理系统{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between flex-wrap flex-md-nowrap align-items-center pt-3 pb-2 mb-3 border-bottom">
+    <h1 class="h2">管理员仪表盘</h1>
+</div>
+
+<div class="row">
+    <div class="col-xl-3 col-md-6 mb-4">
+        <div class="card border-left-primary shadow h-100 py-2">
+            <div class="card-body">
+                <div class="row no-gutters align-items-center">
+                    <div class="col mr-2">
+                        <div class="text-xs font-weight-bold text-primary text-uppercase mb-1">待审核荐购</div>
+                        <div class="h5 mb-0 font-weight-bold text-gray-800">{{ pending_recommendations }}</div>
+                    </div>
+                    <div class="col-auto">
+                        <i class="bi bi-journal-plus text-primary" style="font-size: 2rem;"></i>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-xl-3 col-md-6 mb-4">
+        <div class="card border-left-warning shadow h-100 py-2">
+            <div class="card-body">
+                <div class="row no-gutters align-items-center">
+                    <div class="col mr-2">
+                        <div class="text-xs font-weight-bold text-warning text-uppercase mb-1">待审核成果</div>
+                        <div class="h5 mb-0 font-weight-bold text-gray-800">{{ pending_works }}</div>
+                    </div>
+                    <div class="col-auto">
+                        <i class="bi bi-file-earmark-text text-warning" style="font-size: 2rem;"></i>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-xl-3 col-md-6 mb-4">
+        <div class="card border-left-success shadow h-100 py-2">
+            <div class="card-body">
+                <div class="row no-gutters align-items-center">
+                    <div class="col mr-2">
+                        <div class="text-xs font-weight-bold text-success text-uppercase mb-1">当前借阅</div>
+                        <div class="h5 mb-0 font-weight-bold text-gray-800">{{ active_borrows }}</div>
+                    </div>
+                    <div class="col-auto">
+                        <i class="bi bi-book text-success" style="font-size: 2rem;"></i>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-xl-3 col-md-6 mb-4">
+        <div class="card border-left-info shadow h-100 py-2">
+            <div class="card-body">
+                <div class="row no-gutters align-items-center">
+                    <div class="col mr-2">
+                        <div class="text-xs font-weight-bold text-info text-uppercase mb-1">今日预约</div>
+                        <div class="h5 mb-0 font-weight-bold text-gray-800">{{ today_reservations }}</div>
+                    </div>
+                    <div class="col-auto">
+                        <i class="bi bi-calendar-check text-info" style="font-size: 2rem;"></i>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row">
+    <div class="col-lg-8">
+        <div class="card shadow mb-4">
+            <div class="card-header py-3">
+                <h6 class="m-0 font-weight-bold text-primary">最近借阅记录</h6>
+            </div>
+            <div class="card-body">
+                <div class="table-responsive">
+                    <table class="table table-bordered" width="100%" cellspacing="0">
+                        <thead>
+                            <tr>
+                                <th>图书</th>
+                                <th>读者</th>
+                                <th>借阅日期</th>
+                                <th>到期日期</th>
+                                <th>状态</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for record in recent_borrows %}
+                            <tr>
+                                <td>{{ record.book.title }}</td>
+                                <td>{{ record.user.name }}</td>
+                                <td>{{ record.borrow_date.strftime('%Y-%m-%d') }}</td>
+                                <td>{{ record.due_date.strftime('%Y-%m-%d') }}</td>
+                                <td>
+                                    {% if record.status == 'borrowed' %}
+                                    <span class="badge bg-primary">借阅中</span>
+                                    {% elif record.status == 'returned' %}
+                                    <span class="badge bg-success">已归还</span>
+                                    {% endif %}
+                                </td>
+                            </tr>
+                            {% else %}
+                            <tr><td colspan="5" class="text-center">暂无记录</td></tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-4">
+        <div class="card shadow mb-4">
+            <div class="card-header py-3">
+                <h6 class="m-0 font-weight-bold text-warning">待办通知</h6>
+            </div>
+            <div class="card-body">
+                {% for notification in pending_notifications %}
+                <div class="mb-3 p-3 border rounded bg-light">
+                    <h6 class="font-weight-bold">{{ notification.title }}</h6>
+                    <p class="text-muted small mb-1">{{ notification.content[:100] }}{% if notification.content|length > 100 %}...{% endif %}</p>
+                    <small class="text-muted">{{ notification.created_at.strftime('%Y-%m-%d %H:%M') }}</small>
+                </div>
+                {% else %}
+                <p class="text-center text-muted">暂无待办事项</p>
+                {% endfor %}
+            </div>
+        </div>
+
+        <div class="card shadow">
+            <div class="card-header py-3">
+                <h6 class="m-0 font-weight-bold text-info">快捷操作</h6>
+            </div>
+            <div class="card-body">
+                <div class="d-grid gap-2">
+                    <a href="{{ url_for('books.add') }}" class="btn btn-outline-primary">
+                        <i class="bi bi-plus-circle"></i> 添加图书
+                    </a>
+                    <a href="{{ url_for('books.recommendations') }}" class="btn btn-outline-warning">
+                        <i class="bi bi-journal-check"></i> 审核荐购
+                    </a>
+                    <a href="{{ url_for('budget.index') }}" class="btn btn-outline-success">
+                        <i class="bi bi-cash-stack"></i> 预算管理
+                    </a>
+                    <a href="{{ url_for('reservation.all_reservations') }}" class="btn btn-outline-info">
+                        <i class="bi bi-calendar3"></i> 预约管理
+                    </a>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

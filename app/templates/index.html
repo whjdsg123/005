@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+
+{% block title %}首页 - 图书文献管理系统{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-lg-10">
+        <div class="jumbotron bg-light p-5 rounded mb-5">
+            <h1 class="display-4"><i class="bi bi-book text-primary"></i> 图书文献管理系统</h1>
+            <p class="lead">支持图书从荐购、采访、编目、借阅到剔旧的全流程线上管理</p>
+            <hr class="my-4">
+            <div class="row">
+                <div class="col-md-6">
+                    <ul class="list-unstyled">
+                        <li><i class="bi bi-check-circle text-success"></i> 图书全流程管理</li>
+                        <li><i class="bi bi-check-circle text-success"></i> MARC数据归集</li>
+                        <li><i class="bi bi-check-circle text-success"></i> 购书经费预算管控</li>
+                    </ul>
+                </div>
+                <div class="col-md-6">
+                    <ul class="list-unstyled">
+                        <li><i class="bi bi-check-circle text-success"></i> 数字成果认领审核</li>
+                        <li><i class="bi bi-check-circle text-success"></i> 研修间与座位预约</li>
+                        <li><i class="bi bi-check-circle text-success"></i> 消息通知与待办提醒</li>
+                    </ul>
+                </div>
+            </div>
+            <p class="mt-4">
+                <a class="btn btn-primary btn-lg me-2" href="{{ url_for('auth.login') }}" role="button">
+                    <i class="bi bi-box-arrow-in-right"></i> 登录
+                </a>
+                <a class="btn btn-outline-secondary btn-lg" href="{{ url_for('auth.register') }}" role="button">
+                    <i class="bi bi-person-plus"></i> 注册
+                </a>
+            </p>
+        </div>
+
+        <div class="row">
+            <div class="col-md-4 mb-4">
+                <div class="card h-100">
+                    <div class="card-body text-center">
+                        <i class="bi bi-book-half text-primary" style="font-size: 3rem;"></i>
+                        <h5 class="card-title mt-3">图书管理</h5>
+                        <p class="card-text">支持荐购、采访、编目、借阅、剔旧全流程管理，MARC数据自动归集</p>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-4 mb-4">
+                <div class="card h-100">
+                    <div class="card-body text-center">
+                        <i class="bi bi-wallet2 text-success" style="font-size: 3rem;"></i>
+                        <h5 class="card-title mt-3">预算管控</h5>
+                        <p class="card-text">按图书类别自动冻结采购预算，下订时比对剩余额度，超支禁止订购</p>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-4 mb-4">
+                <div class="card h-100">
+                    <div class="card-body text-center">
+                        <i class="bi bi-calendar3 text-info" style="font-size: 3rem;"></i>
+                        <h5 class="card-title mt-3">预约服务</h5>
+                        <p class="card-text">研修间与座位在线预约，扫码签到，自动记录使用时长</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

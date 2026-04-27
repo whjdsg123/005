@@ -1,38 +1,45 @@
 from flask import Flask
 from flask_sqlalchemy import SQLAlchemy
-from flask_migrate import Migrate
-from flask_jwt_extended import JWTManager
-from config import Config
+from flask_login import LoginManager
+from flask_mail import Mail
+from config import config
 
 db = SQLAlchemy()
-migrate = Migrate()
-jwt = JWTManager()
+login_manager = LoginManager()
+mail = Mail()
 
-def create_app(config_class=Config):
+login_manager.login_view = 'auth.login'
+login_manager.login_message = '请先登录后再访问此页面。'
+login_manager.session_protection = 'strong'
+
+def create_app(config_name):
     app = Flask(__name__)
-    app.config.from_object(config_class)
+    app.config.from_object(config[config_name])
+    config[config_name].init_app(app) if hasattr(config[config_name], 'init_app') else None
     
     db.init_app(app)
-    migrate.init_app(app, db)
-    jwt.init_app(app)
+    login_manager.init_app(app)
+    mail.init_app(app)
     
-    # 注册蓝图
-    from app.routes.auth import auth as auth_blueprint
-    app.register_blueprint(auth_blueprint, url_prefix='/api/auth')
+    from .main import main as main_blueprint
+    app.register_blueprint(main_blueprint)
     
-    from app.routes.books import books as books_blueprint
-    app.register_blueprint(books_blueprint, url_prefix='/api/books')
+    from .auth import auth as auth_blueprint
+    app.register_blueprint(auth_blueprint, url_prefix='/auth')
     
-    from app.routes.budget import budget as budget_blueprint
-    app.register_blueprint(budget_blueprint, url_prefix='/api/budget')
+    from .books import books as books_blueprint
+    app.register_blueprint(books_blueprint, url_prefix='/books')
     
-    from app.routes.digital_achievement import digital_achievement as digital_achievement_blueprint
-    app.register_blueprint(digital_achievement_blueprint, url_prefix='/api/digital-achievement')
+    from .budget import budget as budget_blueprint
+    app.register_blueprint(budget_blueprint, url_prefix='/budget')
     
-    from app.routes.reservation import reservation as reservation_blueprint
-    app.register_blueprint(reservation_blueprint, url_prefix='/api/reservation')
+    from .digital_works import digital_works as digital_works_blueprint
+    app.register_blueprint(digital_works_blueprint, url_prefix='/digital')
     
-    from app.routes.notification import notification as notification_blueprint
-    app.register_blueprint(notification_blueprint, url_prefix='/api/notifications')
+    from .reservation import reservation as reservation_blueprint
+    app.register_blueprint(reservation_blueprint, url_prefix='/reservation')
+    
+    from .messages import messages as messages_blueprint
+    app.register_blueprint(messages_blueprint, url_prefix='/messages')
     
     return app
